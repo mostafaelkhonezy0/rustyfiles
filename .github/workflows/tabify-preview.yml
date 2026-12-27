@@ -23,8 +23,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
         run: |
-          gh run download $env:RUN_ID -n rustyfiles-tabify -D dist
+          gh run download $env:RUN_ID -R $env:REPO -n rustyfiles-tabify -D dist
           Expand-Archive dist/rustyfiles-tabify.zip -DestinationPath app -Force
           Get-ChildItem app | Select-Object Name, Length | Format-Table
 
