@@ -1,0 +1,169 @@
+name: Tabify menus
+
+# Opens a finished "Tabify build" on a Windows runner and photographs its right-click menus.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of a finished Tabify build run"
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  menus:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the built artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run download $env:RUN_ID -R $env:REPO -n rustyfiles-tabify -D dist
+          Expand-Archive dist/rustyfiles-tabify.zip -DestinationPath app -Force
+          Get-ChildItem app | Select-Object Name, Length | Format-Table
+
+      - name: Open the menus and capture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          New-Item -ItemType Directory -Force shots | Out-Null
+
+          $demo = "C:\demo"
+          Remove-Item $demo -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $demo | Out-Null
+          Set-Content "$demo\note-1.txt" "hello one"
+          Set-Content "$demo\note-2.txt" "hello two"
+          Set-Content "$demo\report.md" "# report"
+          New-Item -ItemType Directory -Force "$demo\Photos" | Out-Null
+          New-Item -ItemType Directory -Force "$demo\Projects" | Out-Null
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
+            [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
+            [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+            public delegate bool EnumProc(IntPtr h, IntPtr p);
+            public struct RECT { public int Left, Top, Right, Bottom; }
+          }
+          "@
+
+          function ShotWindow($hwnd, $name) {
+            $r = New-Object W+RECT
+            [W]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+            $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
+            if ($w -le 0 -or $hh -le 0) { Write-Host "$name : empty rect"; return }
+            $bmp = New-Object System.Drawing.Bitmap($w, $hh)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $dc = $g.GetHdc()
+            $ok = [W]::PrintWindow($hwnd, $dc, 2)
+            $g.ReleaseHdc($dc); $g.Dispose()
+            $bmp.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "$name : ok=$ok size=${w}x${hh} at $($r.Left),$($r.Top)"
+          }
+
+          function ShotScreen($name) {
+            $b = New-Object System.Drawing.Bitmap(1920, 1080)
+            $g = [System.Drawing.Graphics]::FromImage($b)
+            try { $g.CopyFromScreen(0, 0, 0, 0, $b.Size) } catch { Write-Host "copyfromscreen failed: $_" }
+            $g.Dispose()
+            $b.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $b.Dispose()
+            Write-Host "$name : screen captured"
+          }
+
+          function RightClick($x, $y) {
+            [W]::SetCursorPos($x, $y) | Out-Null
+            Start-Sleep -Milliseconds 300
+            [W]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)   # right down
+            Start-Sleep -Milliseconds 120
+            [W]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)   # right up
+          }
+
+          function Escape() {
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+            Start-Sleep -Milliseconds 600
+          }
+
+          $env:RUSTYFILES_RENDERER = "cpu"
+          $env:RUSTYFILES_CONFIG_DIR = "C:\rfcfg"
+          $p = Start-Process -FilePath "app\rustyfiles.exe" -ArgumentList "C:\demo" -PassThru
+          Start-Sleep -Seconds 25
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          Write-Host "pid=$($p.Id) hwnd=$h exited=$($p.HasExited)"
+          if ($h -eq [IntPtr]::Zero) { Write-Host "no window"; exit 0 }
+
+          [W]::ShowWindow($h, 5) | Out-Null
+          [W]::SetForegroundWindow($h) | Out-Null
+          Start-Sleep -Seconds 3
+          $r = New-Object W+RECT
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null
+          $left = $r.Left; $top = $r.Top
+          $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
+          Write-Host "window rect: $left,$top ${w}x${hh}"
+          ShotWindow $h "00-window"
+          ShotScreen "00-screen"
+
+          # 1) a file in the list
+          RightClick ($left + [int]($w * 0.29)) ($top + [int]($hh * 0.33))
+          Start-Sleep -Seconds 2
+          ShotScreen "01-file-menu-screen"
+          ShotWindow $h "01-file-menu-window"
+          Escape
+
+          # 2) a folder in the sidebar
+          RightClick ($left + [int]($w * 0.075)) ($top + [int]($hh * 0.246))
+          Start-Sleep -Seconds 2
+          ShotScreen "02-sidebar-menu-screen"
+          ShotWindow $h "02-sidebar-menu-window"
+          Escape
+
+          # 3) empty space in the content
+          RightClick ($left + [int]($w * 0.48)) ($top + [int]($hh * 0.68))
+          Start-Sleep -Seconds 2
+          ShotScreen "03-empty-menu-screen"
+          ShotWindow $h "03-empty-menu-window"
+          Escape
+
+          # any other visible window of the app (a popup of its own)
+          $procId = $p.Id
+          $found = New-Object System.Collections.ArrayList
+          $cb = [W+EnumProc]{
+            param($hwnd, $lp)
+            $pid2 = 0
+            [W]::GetWindowThreadProcessId($hwnd, [ref]$pid2) | Out-Null
+            if ($pid2 -eq $procId -and [W]::IsWindowVisible($hwnd)) { [void]$found.Add($hwnd) }
+            return $true
+          }
+          [W]::EnumWindows($cb, [IntPtr]::Zero) | Out-Null
+          Write-Host "app windows: $($found.Count)"
+          $i = 10
+          foreach ($win in $found) { ShotWindow $win ("10-appwindow-" + $i); $i++ }
+
+          Get-ChildItem shots | Select-Object Name, Length | Format-Table
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabify-menus
+          path: shots/*.png
+          if-no-files-found: warn
