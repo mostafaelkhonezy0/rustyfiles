@@ -11367,6 +11367,12 @@ impl Workspace {
             self.hd_installed = crate::addons::installed(crate::hyperdownload::ID).is_some();
         }
         let cur = self.active_tab().read(cx).location().clone();
+        // (the Quick access section below lists the files opened last: that reading waited for Home, and the sidebar now shows it on
+        // every folder, so it starts here. `ensure_recent` reads once: the calls after the first do nothing.)
+        let recent_unread = self.places.read(cx).recent.is_empty();
+        if recent_unread {
+            self.places.update(cx, |p, cx| p.ensure_recent(cx));
+        }
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
         // (the files used last, for the Quick access section at the top: Windows' own recent items, as Home lists them)
