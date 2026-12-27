@@ -31,15 +31,17 @@ jobs:
       - name: Make demo files and put them in Windows' recent items
         shell: pwsh
         run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $demo = "C:\demo"
           Remove-Item $demo -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force $demo | Out-Null
           $files = @(
-            "تقرير المبيعات - ديسمبر.xlsx",
+            "sales-report-december.xlsx",
             "invoice-2026-12.pdf",
-            "عقد الإيجار.pdf",
+            "lease-contract.pdf",
             "meeting-notes.txt",
-            "budget-2027.csv"
+            "budget-2027.csv",
+            "تقرير المبيعات.xlsx"
           )
           foreach ($n in $files) { Set-Content -Path (Join-Path $demo $n) -Value "demo file" -Encoding UTF8 }
           New-Item -ItemType Directory -Force "$demo\Photos" | Out-Null
@@ -53,13 +55,18 @@ jobs:
             $i++
             $target = Join-Path $demo $n
             $lnkPath = Join-Path $recent ($n + ".lnk")
-            $lnk = $sh.CreateShortcut($lnkPath)
-            $lnk.TargetPath = $target
-            $lnk.Save()
-            Start-Sleep -Milliseconds 200
-            (Get-Item $lnkPath).LastWriteTime = (Get-Date).AddMinutes(-$i)
+            try {
+              $lnk = $sh.CreateShortcut($lnkPath)
+              $lnk.TargetPath = $target
+              $lnk.Save()
+              Start-Sleep -Milliseconds 200
+              (Get-Item $lnkPath).LastWriteTime = (Get-Date).AddMinutes(-$i)
+              Write-Host "recent: $n ok"
+            } catch {
+              Write-Host "recent: $n failed - $($_.Exception.Message)"
+            }
           }
-          Write-Host "--- %APPDATA%\Microsoft\Windows\Recent ---"
+          Write-Host "--- Recent folder ---"
           Get-ChildItem $recent | Select-Object Name, LastWriteTime | Format-Table
 
       - name: Open the app and capture the sidebar
