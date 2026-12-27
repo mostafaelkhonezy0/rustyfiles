@@ -1,0 +1,41 @@
+name: Tabify build
+
+# A Windows copy of the app with Tabify's changes (no transparency, no glass, no gradients).
+# No signing, no tag, no release: the artifact is the only output.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: tabify
+      - name: Build
+        run: cargo build --locked --profile fast -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/rustyfiles-tabify"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($f in @("rustyfiles.exe","directlook.exe","rustyfiles-shellguard.exe","rustyfiles-elevated.exe","rustyfiles-launcher.exe","rustyfiles_dialog.dll")) {
+            $src = "target/fast/$f"
+            if (-not (Test-Path $src)) { throw "missing $src" }
+            Copy-Item $src $out
+          }
+          Copy-Item LICENSE $out
+          Compress-Archive -Path "$out/*" -DestinationPath "rustyfiles-tabify.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-tabify
+          path: rustyfiles-tabify.zip
+          if-no-files-found: error
