@@ -11187,6 +11187,45 @@ impl Workspace {
             })
     }
 
+    /// A row of the sidebar's Quick access section for a file opened last: a click opens the file, as Home's recent items do (issue
+    /// 1737), and the tooltip carries the path, since a file's name alone may not say where it is.
+    fn quick_file_row(&self, ix: usize, item: crate::places::Recent, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let path = item.target.clone();
+        let tip: SharedString = item.target.to_string_lossy().into_owned().into();
+        let (row_h, icon_px) = {
+            let s = cx.global::<crate::settings::Settings>();
+            let compact = s.sidebar_compact || s.sidebar_extra_compact;
+            let medium = s.sidebar_medium && !compact;
+            (
+                sidebar_row_height(
+                    sidebar_row_base_height(crate::settings::explorer_metrics(), s.windows_file_explorer_theme, false, self.in_rail_peek()),
+                    compact,
+                    medium,
+                    s.sidebar_extra_compact,
+                ),
+                sidebar_icon_px(s),
+            )
+        };
+        let hover = p.hover;
+        let name = item.name.clone();
+        h_flex()
+            .id(("sb-quick-file", ix))
+            .flex_shrink_0()
+            .min_h(px(row_h))
+            .px_2()
+            .gap_2()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .text_sm()
+            .text_color(p.text)
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .tooltip(move |_, cx| rf_ui::tooltip::text(&tip, cx))
+            .child(Icon::new(L::File).size(icon::SM).text_color(p.text_secondary))
+            .child(div().flex_1().min_w_0().truncate().child(name))
+            .on_click(cx.listener(move |_, _, _, cx| crate::folder_view::open_in_background(path.clone(), cx)))
+    }
+
     fn pinned_recycle_item(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let len = self.places.read(cx).pinned.len();
         let position = cx.global::<crate::settings::Settings>().recycle_pin_position.unwrap_or(len).min(len);
@@ -11330,6 +11369,8 @@ impl Workspace {
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
+        // (the files used last, for the Quick access section at the top: Windows' own recent items, as Home lists them)
+        let recent_all = places.recent.clone();
         // (a drive hidden from the sidebar only stays on Home: `hidden_places`, a discussion of 2026-11-30)
         let side_hidden = &cx.global::<crate::settings::Settings>().hidden_places;
         let drives: Vec<_> = places
@@ -11454,6 +11495,61 @@ impl Workspace {
         ));
         if !rail_layout && explorer_look {
             head = head.child(div().mx_2().mt(px(if extra_compact { 4. } else { 8. })).mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
+        }
+        // Quick access, as Explorer has it: the folders pinned to the sidebar and the files opened last, in one section at the top. The
+        // pins are the same list the Pinned section below shows (nothing is stored twice, and a pin taken off either place is gone from
+        // both); the files are Windows' own recent items, the ones Home lists, without the folders.
+        let quick_folded = folded("quick");
+        let quick_clear = (!rail).then(|| {
+            div()
+                .id("sb-quick-clear")
+                .flex_shrink_0()
+                .px_1()
+                .rounded(theme::RADIUS_SM)
+                .text_xs()
+                .text_color(p.text_secondary)
+                .cursor_pointer()
+                .hover(|s| s.bg(p.hover).text_color(p.text))
+                .tooltip(|_, cx| rf_ui::tooltip::label(t!("Listeyi boşaltır; Windows'un kendi son kullanılanlar listesine dokunulmaz"), cx))
+                .child(t!("Temizle"))
+                .on_click(cx.listener(|_, _, _, cx| {
+                    let now = crate::places::now_ms_pub();
+                    crate::settings::update(cx, |s| {
+                        s.recent_cleared_ms = now;
+                        s.recent_hidden.clear();
+                    });
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
+        let quick_header = self.sidebar_fold_with(header(t!("Hızlı Erişim")), t!("Hızlı Erişim"), "quick", quick_folded, rail, quick_clear, p, cx);
+        head = head.child(div().id("sb-quick-header").flex_shrink_0().rounded(theme::RADIUS_SM).child(quick_header));
+        if !quick_folded && !rail {
+            let quick_labels = {
+                let names = &cx.global::<crate::settings::Settings>().pinned_names;
+                let named: Vec<(String, &std::path::Path)> = pinned.iter().map(|f| (crate::places::pin_title(f, names), f.path.as_path())).collect();
+                crate::places::pin_labels(&named)
+            };
+            for (i, f) in pinned.iter().take(QUICK_ACCESS_PINS).enumerate() {
+                let loc = Location::Path(f.path.clone());
+                let active = cur == loc;
+                head = head.child(div().id(("sb-quick-pin", i)).flex_shrink_0().child(self.sidebar_item(
+                    ("sb-quick-pin-row", i).into(),
+                    f.icon,
+                    p.accent,
+                    quick_labels[i].clone(),
+                    loc,
+                    active,
+                    false,
+                    None,
+                    p,
+                    cx,
+                    crate::icon_theme::FOLDER_NAMES,
+                )));
+            }
+            for (i, item) in quick_recent_files(&recent_all, cx).into_iter().enumerate() {
+                head = head.child(self.quick_file_row(i, item, p, cx));
+            }
         }
         // Dropping folders on the header pins them at the end of the list (the way in while nothing is pinned yet); between the pins a
         // line shows where a dropped folder goes (`pin_insert`), so the header no longer turns into a "drop here to pin" row while
@@ -12991,6 +13087,29 @@ mod recycle_pin_order_tests {
         assert_eq!(reordered_sidebar_pins(&pins, false, None, Some(Path::new("A")), Some(Path::new("B"))).unwrap().0,
             [PathBuf::from("B"), PathBuf::from("A")]);
     }
+}
+
+/// How many pinned folders the sidebar's Quick access section lists (the Pinned section below holds them all).
+const QUICK_ACCESS_PINS: usize = 5;
+
+/// How many files the sidebar's Quick access section lists.
+const QUICK_ACCESS_FILES: usize = 6;
+
+/// The files opened last, the newest first, as the sidebar's Quick access section lists them: Windows' own recent items (the ones
+/// Home lists), without the folders, and without what Home's Clear or a right click on one took off the list.
+fn quick_recent_files(recent: &[crate::places::Recent], cx: &App) -> Vec<crate::places::Recent> {
+    let (cleared, removed, hidden) = {
+        let s = cx.global::<crate::settings::Settings>();
+        (s.recent_cleared_ms, s.recent_removed.clone(), s.recent_hidden.clone())
+    };
+    let mut files = crate::places::recent_without_pub(
+        recent.iter().filter(|r| !r.is_dir && r.used_ms > cleared).cloned().collect(),
+        &removed,
+    );
+    files.retain(|r| !hidden.iter().any(|h| h.hides(&r.target.to_string_lossy(), r.used_ms)));
+    files.sort_by(|a, b| b.used_ms.cmp(&a.used_ms));
+    files.truncate(QUICK_ACCESS_FILES);
+    files
 }
 
 /// A sidebar place's icon, px (Settings › Sidebar icon size, issue 1888). The thinnest rows are 20 px: an icon is never taller.
