@@ -1,0 +1,124 @@
+name: Tabify quick
+
+# Opens a finished "Tabify build" on a Windows runner with a real recent-files list and photographs the sidebar.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of a finished Tabify build run"
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  quick:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the built artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run download $env:RUN_ID -R $env:REPO -n rustyfiles-tabify -D dist
+          Expand-Archive dist/rustyfiles-tabify.zip -DestinationPath app -Force
+          Get-ChildItem app | Select-Object Name, Length | Format-Table
+
+      - name: Make demo files and put them in Windows' recent items
+        shell: pwsh
+        run: |
+          $demo = "C:\demo"
+          Remove-Item $demo -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $demo | Out-Null
+          $files = @(
+            "تقرير المبيعات - ديسمبر.xlsx",
+            "invoice-2026-12.pdf",
+            "عقد الإيجار.pdf",
+            "meeting-notes.txt",
+            "budget-2027.csv"
+          )
+          foreach ($n in $files) { Set-Content -Path (Join-Path $demo $n) -Value "demo file" -Encoding UTF8 }
+          New-Item -ItemType Directory -Force "$demo\Photos" | Out-Null
+          New-Item -ItemType Directory -Force "$demo\Projects\2026" | Out-Null
+
+          $recent = Join-Path $env:APPDATA "Microsoft\Windows\Recent"
+          New-Item -ItemType Directory -Force $recent | Out-Null
+          $sh = New-Object -ComObject WScript.Shell
+          $i = 0
+          foreach ($n in $files) {
+            $i++
+            $target = Join-Path $demo $n
+            $lnkPath = Join-Path $recent ($n + ".lnk")
+            $lnk = $sh.CreateShortcut($lnkPath)
+            $lnk.TargetPath = $target
+            $lnk.Save()
+            Start-Sleep -Milliseconds 200
+            (Get-Item $lnkPath).LastWriteTime = (Get-Date).AddMinutes(-$i)
+          }
+          Write-Host "--- %APPDATA%\Microsoft\Windows\Recent ---"
+          Get-ChildItem $recent | Select-Object Name, LastWriteTime | Format-Table
+
+      - name: Open the app and capture the sidebar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+          }
+          "@
+          function Shot($hwnd, $name) {
+            $r = New-Object W+RECT
+            [W]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+            $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
+            if ($w -le 0 -or $hh -le 0) { return }
+            $bmp = New-Object System.Drawing.Bitmap($w, $hh)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $dc = $g.GetHdc()
+            $ok = [W]::PrintWindow($hwnd, $dc, 2)
+            $g.ReleaseHdc($dc); $g.Dispose()
+            $bmp.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "$name ok=$ok ${w}x${hh}"
+          }
+          function ShotScreen($name) {
+            $b = New-Object System.Drawing.Bitmap(1920, 1080)
+            $g = [System.Drawing.Graphics]::FromImage($b)
+            try { $g.CopyFromScreen(0, 0, 0, 0, $b.Size) } catch { Write-Host "screen failed: $_" }
+            $g.Dispose()
+            $b.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $b.Dispose()
+          }
+          $env:RUSTYFILES_RENDERER = "cpu"
+          $env:RUSTYFILES_CONFIG_DIR = "C:\rfcfg"
+          $p = Start-Process -FilePath "app\rustyfiles.exe" -ArgumentList "C:\demo" -PassThru
+          Start-Sleep -Seconds 30
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          Write-Host "pid=$($p.Id) hwnd=$h exited=$($p.HasExited)"
+          if ($h -eq [IntPtr]::Zero) { Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id, MainWindowTitle; exit 0 }
+          [W]::ShowWindow($h, 5) | Out-Null
+          [W]::SetForegroundWindow($h) | Out-Null
+          Start-Sleep -Seconds 4
+          Shot $h "10-sidebar"
+          ShotScreen "11-screen"
+          Start-Sleep -Seconds 3
+          Shot $h "12-sidebar-later"
+          Get-ChildItem shots | Select-Object Name, Length | Format-Table
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabify-quick
+          path: shots/*.png
+          if-no-files-found: warn
