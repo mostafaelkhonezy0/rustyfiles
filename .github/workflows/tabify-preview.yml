@@ -1,0 +1,101 @@
+name: Tabify preview
+
+# Runs a finished "Tabify build" on a Windows runner and tries to capture the window.
+# Manual only: give it the run id of the build whose artifact it should open.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id of a finished Tabify build run"
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the built artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          gh run download $env:RUN_ID -n rustyfiles-tabify -D dist
+          Expand-Archive dist/rustyfiles-tabify.zip -DestinationPath app -Force
+          Get-ChildItem app | Select-Object Name, Length | Format-Table
+
+      - name: Run and capture
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $demo = "C:\demo"
+          New-Item -ItemType Directory -Force $demo | Out-Null
+          1..3 | ForEach-Object { Set-Content "$demo\note-$_.txt" "hello $_" }
+          New-Item -ItemType Directory -Force "$demo\Projects" | Out-Null
+          Set-Content "$demo\Projects\readme.md" "# demo"
+          New-Item -ItemType Directory -Force "$demo\Photos" | Out-Null
+
+          $env:RUSTYFILES_RENDERER = "cpu"
+          $env:RUSTYFILES_CONFIG_DIR = "C:\rfcfg"
+          $p = Start-Process -FilePath "app\rustyfiles.exe" -ArgumentList "C:\demo" -PassThru
+          Start-Sleep -Seconds 25
+          $p.Refresh()
+          $h = $p.MainWindowHandle
+          Write-Host "pid=$($p.Id) hwnd=$h exited=$($p.HasExited)"
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            public struct RECT { public int Left, Top, Right, Bottom; }
+          }
+          "@
+
+          function Shot($hwnd, $flag, $name) {
+            $r = New-Object W+RECT
+            [W]::GetWindowRect($hwnd, [ref]$r) | Out-Null
+            $w = $r.Right - $r.Left
+            $hh = $r.Bottom - $r.Top
+            if ($w -le 0 -or $hh -le 0) { Write-Host "$name : empty rect"; return }
+            $bmp = New-Object System.Drawing.Bitmap($w, $hh)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $dc = $g.GetHdc()
+            $ok = [W]::PrintWindow($hwnd, $dc, $flag)
+            $g.ReleaseHdc($dc)
+            $g.Dispose()
+            $bmp.Save("shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            Write-Host "$name : ok=$ok size=${w}x${hh}"
+          }
+
+          if ($h -ne [IntPtr]::Zero) {
+            [W]::ShowWindow($h, 5) | Out-Null
+            [W]::SetForegroundWindow($h) | Out-Null
+            Start-Sleep -Seconds 3
+            Shot $h 0 "printwindow"
+            Shot $h 2 "printwindow-full"
+            $b = New-Object System.Drawing.Bitmap(1920, 1080)
+            $g = [System.Drawing.Graphics]::FromImage($b)
+            try { $g.CopyFromScreen(0, 0, 0, 0, $b.Size) } catch { Write-Host "copyfromscreen failed: $_" }
+            $g.Dispose()
+            $b.Save("shots\screen.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $b.Dispose()
+          } else {
+            Write-Host "no main window handle"
+          }
+          Get-ChildItem shots | Select-Object Name, Length | Format-Table
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabify-preview
+          path: shots/*.png
+          if-no-files-found: warn
