@@ -1154,7 +1154,8 @@ impl Render for MediaView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .bg(linear_gradient(0., linear_color_stop(hsla(0., 0., 0., 0.7), 0.), linear_color_stop(hsla(0., 0., 0., 0.0), 1.)))
+                    // Tabify: a solid bar under the controls, no fade.
+                    .bg(hsla(0., 0., 0., 1.))
                     .pt_6()
                     .child(self.render_controls(true, cx)),
             );

@@ -27,18 +27,9 @@ pub enum Popup {
 }
 
 impl Material {
-    pub fn resolve(self, owner_glass: bool, explorer: bool, materials: bool, glass: bool) -> Popup {
-        match self {
-            Self::Automatic if explorer => Popup::Card,
-            Self::Automatic if owner_glass && glass => Popup::Glass,
-            Self::Automatic if materials => Popup::Acrylic,
-            Self::Automatic => Popup::Plain,
-            Self::Glass if glass => Popup::Glass,
-            Self::Mica if materials => Popup::Mica,
-            Self::MicaAlt if materials => Popup::MicaAlt,
-            Self::Acrylic if materials => Popup::Acrylic,
-            _ => Popup::Card,
-        }
+    pub fn resolve(self, _owner_glass: bool, _explorer: bool, _materials: bool, _glass: bool) -> Popup {
+        // Tabify: a menu, a dropdown and a flyout are an opaque card, whatever the window behind them is made of.
+        Popup::Card
     }
 }
 

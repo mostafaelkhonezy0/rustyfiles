@@ -355,22 +355,11 @@ pub fn frost(radius: f32, dark: bool) -> AnyElement {
 
 /// [`frost`] with one radius for the top corners and another for the bottom ones, as HyperSearch's band needs.
 pub fn frost_corners(top: f32, bottom: f32, dark: bool) -> AnyElement {
-    let ice = if dark { hsla(198. / 360., 0.45, 0.86, 0.18) } else { hsla(200. / 360., 0.55, 0.97, 0.75) };
-    let sheet = |angle: f32| {
-        div()
-            .absolute()
-            .inset_0()
-            .rounded_t(px(top))
-            .rounded_b(px(bottom))
-            .bg(linear_gradient(angle, linear_color_stop(ice, 0.0), linear_color_stop(ice.opacity(0.0), 0.36)))
-    };
     let grain = if dark { hsla(195. / 360., 0.40, 0.95, 1.0) } else { hsla(204. / 360., 0.35, 0.62, 1.0) };
     let strength = if dark { 0.60 } else { 0.50 };
     div()
         .absolute()
         .inset_0()
-        .child(sheet(90.))
-        .child(sheet(270.))
         .child(
             canvas(
                 |_, _, _| {},

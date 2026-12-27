@@ -14768,7 +14768,9 @@ impl Render for Workspace {
         self.viewport_w = f32::from(window.viewport_size().width);
         // (the tab strip's selected tab and "+" button are lenses over glass; they claim them while the strip is built)
         let glass_on = self.glass_shown && self.glass_hwnd != 0;
-        self.tab_lens = glass_on;
+        // Tabify: the tab strip is opaque: no lens behind the selected tab or the "+" button.
+        self.tab_lens = false;
+        let _ = glass_on;
         self.tab_lens_claimed = false;
         self.plus_lens_claimed = false;
         // The tabs stand in the column at the left (issue 1790): not in the small compact window. The Open / Save dialog follows

@@ -347,7 +347,7 @@ impl Palette {
         crate::themes::apply(&mut p);
         if crate::settings::theme_override() == crate::settings::ThemePref::Black {
             // (opaque black whatever the material: no glass, no washes)
-            return p;
+            return p.solid();
         }
         let hwnd = crate::look::window::hwnd_of(window);
         // one place decides the look of the controls: every control asks the palette
@@ -365,11 +365,49 @@ impl Palette {
             }
             p.bar_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
         }
+        // Tabify: every surface opaque (see `Palette::solid`).
+        p = p.solid();
         p
     }
 }
 
 impl Palette {
+    /// Tabify: every colour opaque, so nothing of the interface is see-through. Each one is laid over the surface
+    /// behind it (the window over the desktop, the content over the window, the text over the content), so the
+    /// interface keeps the look it has with the transparency taken out.
+    pub fn solid(mut self) -> Self {
+        let ground: Rgba = (if self.dark { hex(0x202020) } else { hex(0xF3F3F3) }).into();
+        let flat = |c: Hsla, base: Rgba| -> Hsla { base.blend(c.into()).into() };
+        self.window_bg = flat(self.window_bg, ground);
+        let window: Rgba = self.window_bg.into();
+        self.titlebar_bg = flat(self.titlebar_bg, window);
+        self.sidebar_bg = flat(self.sidebar_bg, window);
+        self.content_bg = flat(self.content_bg, window);
+        self.bar_bg = flat(self.bar_bg, window);
+        self.address_bg = flat(self.address_bg, window);
+        self.toolbar_bg = flat(self.toolbar_bg, window);
+        self.address_bar_bg = self.address_bar_bg.map(|c| flat(c, window));
+        let content: Rgba = self.content_bg.into();
+        self.card_bg = flat(self.card_bg, content);
+        self.tile_bg = flat(self.tile_bg, content);
+        self.tile_hover = flat(self.tile_hover, content);
+        self.border = flat(self.border, content);
+        self.divider = flat(self.divider, content);
+        self.text = flat(self.text, content);
+        self.text_secondary = flat(self.text_secondary, content);
+        self.text_tertiary = flat(self.text_tertiary, content);
+        self.hover = flat(self.hover, content);
+        self.pressed = flat(self.pressed, content);
+        self.selection = flat(self.selection, content);
+        self.selection_border = flat(self.selection_border, content);
+        self.menu_hover_bg = self.menu_hover_bg.map(|c| flat(c, content));
+        let title: Rgba = self.titlebar_bg.into();
+        self.tab_active = flat(self.tab_active, title);
+        let accent: Rgba = self.accent.into();
+        self.accent_text = flat(self.accent_text, accent);
+        self
+    }
+
     /// The palette of a window that is MATTE whatever material the user chose: its own plain colour as the window's surface, the
     /// one the "Solid" material has. For the Open / Save window: it opens over another program's window, and a see-through material showed that program
     /// and the desktop through the file list.
@@ -454,9 +492,9 @@ fn apply_explorer_light(p: &mut Palette, window_active: bool, material: bool) {
 /// issue 24). There the palette paints the window itself (`settings::solid_backdrop`), and asking for "none" also switches off a
 /// blur-behind that an earlier choice may have left on the window. A see-through window (glass, an overlay) stays what it is.
 pub fn window_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAppearance {
+    // Tabify: every window is opaque; only a window that is meant to have no ground (an overlay) stays as asked.
     match wanted {
-        WindowBackgroundAppearance::Transparent | WindowBackgroundAppearance::Opaque => wanted,
-        _ if crate::settings::materials_available() => wanted,
+        WindowBackgroundAppearance::Transparent => WindowBackgroundAppearance::Transparent,
         _ => WindowBackgroundAppearance::Opaque,
     }
 }

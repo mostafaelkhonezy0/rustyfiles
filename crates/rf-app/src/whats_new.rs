@@ -394,7 +394,6 @@ pub fn render(p: &Palette, cx: &App, scroll: &ScrollHandle) -> AnyElement {
 
 /// The top: the version, the title and the subtitle on a wash of the accent colour. The one striking part of the page.
 fn hero(p: &Palette, release: &Release, turkish: bool) -> AnyElement {
-    let (strong, faint) = if p.dark { (0.30, 0.05) } else { (0.22, 0.04) };
     v_flex()
         .w_full()
         .gap_3()
@@ -403,7 +402,8 @@ fn hero(p: &Palette, release: &Release, turkish: bool) -> AnyElement {
         .rounded(px(16.))
         .border_1()
         .border_color(p.border)
-        .bg(linear_gradient(135., linear_color_stop(p.accent.opacity(strong), 0.), linear_color_stop(p.accent.opacity(faint), 1.)))
+        // Tabify: a flat card, no wash.
+        .bg(p.card_bg)
         .child(
             h_flex()
                 .gap_2()

@@ -4196,28 +4196,10 @@ fn glass_choice_label() -> String {
 }
 
 fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
-    // On a Windows without materials (before Windows 11 22H2, issue 24) the windows are "Solid" whatever was chosen, and that is the
-    // one choice shown: a list of four materials that all look the same would be a lie.
-    let choices = if crate::settings::materials_available() {
-        vec![
-            (BackdropPref::Mica, "Mica".into()),
-            (BackdropPref::MicaAlt, "Mica Alt".into()),
-            (BackdropPref::Acrylic, t!("Akrilik").into()),
-            (BackdropPref::Solid, t!("Düz").into()),
-            // a product name: only the "(GPU only)" is translated
-            (BackdropPref::Glass, glass_choice_label()),
-        ]
-    } else {
-        // Windows 10: Acrylic and HyperGlass for the main window only (issue 78); Mica left the window see-through there
-        vec![
-            (BackdropPref::Solid, t!("Düz").into()),
-            (BackdropPref::Acrylic, t!("Akrilik").into()),
-            (BackdropPref::Glass, glass_choice_label()),
-        ]
-    };
-    // (HyperGlass stays the shown choice while the graphics card is missing and Acrylic stands in for it; choosing it again tries the
-    // glass once more, see `rf_settings::glass_gpu`)
-    let shown = if s.backdrop == BackdropPref::Glass { BackdropPref::Glass } else { s.backdrop_in_use() };
+    // Tabify: the window is always solid, so the card offers the one material there is. A list of five that all look the same would
+    // be a lie.
+    let choices = vec![(BackdropPref::Solid, t!("Düz").into())];
+    let shown = BackdropPref::Solid;
     let control = dropdown("backdrop", p, shown, choices, |s, v| {
         if v == BackdropPref::Glass {
             crate::settings::set_glass_no_device(false);
@@ -4225,7 +4207,7 @@ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
         s.backdrop = v
     });
     let mut notes: Vec<String> = Vec::new();
-    if s.backdrop == BackdropPref::Glass {
+    if shown == BackdropPref::Glass {
         match crate::settings::glass_gpu_block() {
             Some(true) => notes.push(t!("HyperGlass yalnızca ekran kartıyla çizilir. Arayüz işlemciyle çizilirken (Sistem › Performans › Çizim) yerine Akrilik kullanılır.").to_string()),
             Some(false) => notes.push(t!("Bu bilgisayarın ekran kartı HyperGlass'ı çizemiyor (Direct3D 11 gerekir); yerine Akrilik kullanılıyor. HyperGlass'ı yeniden seçmek bir kez daha dener.").to_string()),
@@ -4279,42 +4261,22 @@ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
 /// while the rows below make none. Under it, always, the one thing glass costs that people asked about (FAQ #2: OBS, Discord calls).
 fn glass_preset_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::glass_preset::Preset;
-    use crate::settings_cards::{Card, cards, glass_preview, note_line, note_pick};
-    let now = crate::glass_preset::of(s);
+    use crate::settings_cards::{Card, cards, glass_preview, note_line};
+    // Tabify: one set-up only, no glass anywhere. There is nothing to choose, so the card says what the interface is.
+    let _ = s;
     let pp = *p;
-    // (cards with a window and the Dock in each look, design 4.7, M27; what each sets is the card's tip)
-    let mut list: Vec<Card> = Preset::ALL
-        .into_iter()
-        .map(|preset| {
-            let line = match preset {
-                Preset::Everywhere => t!("Pencere, menüler, Dock, Alt+Tab ve Aç / Kaydet penceresi"),
-                Preset::DockOnly => t!("Pencere Mica kalır; Dock ve Alt+Tab cam"),
-                Preset::None => t!("Pencere ve Dock düz ya da Mica; kayıt ve ekran paylaşımı için"),
-            };
-            Card {
-                label: glass_preset_name(Some(preset)).into(),
-                tip: Some(line.into()),
-                preview: Box::new(move |v| glass_preview(&pp, v, Some(preset))),
-                selected: now == Some(preset),
-                pick: Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                    let before = cx.global::<Settings>().clone();
-                    choose_glass(preset, cx);
-                    // (a preset stores nothing of its own: every setting it changed is said under the cards, with an Undo)
-                    note_pick("glass-preset", before, &[], window, cx);
-                })),
-            }
-        })
-        .collect();
-    // "Custom" only while the rows below make none of them: it says where the window stands and is not something to pick
-    if now.is_none() {
-        list.push(Card { label: t!("Özel").into(), tip: Some(t!("Aşağıdaki ayarlar bunlardan birine uymuyor").into()), preview: Box::new(move |v| glass_preview(&pp, v, None)), selected: true, pick: None });
-    }
-    let desc = t!("Camın nerede olacağını tek seçimle belirleyin; aşağıdaki ayarlar ince ayar için kalır.");
+    let list: Vec<Card> = vec![Card {
+        label: glass_preset_name(Some(Preset::None)).into(),
+        tip: Some(t!("Pencere ve Dock düz ya da Mica; kayıt ve ekran paylaşımı için").into()),
+        preview: Box::new(move |v| glass_preview(&pp, v, Some(Preset::None))),
+        selected: true,
+        pick: None,
+    }];
+    let desc = t!("Pencere ve Dock düz ya da Mica; kayıt ve ekran paylaşımı için");
     shell(p)
         .child(card_body(p, L::Sparkles, t!("Cam").into(), Some(desc.into()), None))
         .child(cards("glass-preset", p, list, true))
         .children(note_line(p, "glass-preset"))
-        .child(div().pl(px(56.)).pr_4().pb_3().text_xs().text_color(p.text_secondary).child(t!("HyperGlass ekran görüntülerine, kayıtlara ve ekran paylaşımına (OBS, Discord aramaları) girmez. Bunlar için “Cam yok”u seçin.")))
         .into_any_element()
 }
 
@@ -4955,14 +4917,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 "menu-material",
                 p,
                 s.menu_material,
-                vec![
-                    (settings::MenuMaterial::Automatic, t!("Pencereyle aynı").into()),
-                    (settings::MenuMaterial::Mica, "Mica".into()),
-                    (settings::MenuMaterial::MicaAlt, "Mica Alt".into()),
-                    (settings::MenuMaterial::Acrylic, t!("Akrilik").into()),
-                    (settings::MenuMaterial::Solid, t!("Düz").into()),
-                    (settings::MenuMaterial::Glass, "HyperGlass".into()),
-                ],
+                // Tabify: menus are always opaque cards, so there is one material to show.
+                vec![(settings::MenuMaterial::Solid, t!("Düz").into())],
                 |s, v| s.menu_material = v,
             ),
         )),
@@ -9698,11 +9654,9 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
 }
 
 /// A soft band of light: transparent at both edges, `alpha` in the middle.
-fn glow(c: Hsla, alpha: f32) -> Div {
-    let half = |from: f32, to: f32| {
-        div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(c.opacity(from), 0.), linear_color_stop(c.opacity(to), 1.)))
-    };
-    div().absolute().top_0().bottom_0().flex().child(half(0., alpha)).child(half(alpha, 0.))
+fn glow(_c: Hsla, _alpha: f32) -> Div {
+    // Tabify: no band of light.
+    div().absolute().top_0().bottom_0().flex()
 }
 
 /// "Check for updates": runs off the UI thread and redraws while it checks, and downloads what it finds only while "Download

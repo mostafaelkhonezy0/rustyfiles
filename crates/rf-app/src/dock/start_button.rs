@@ -546,7 +546,8 @@ pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, s
                 .when(row == 0 && col == 1, |d| d.rounded_tr(outer))
                 .when(row == 1 && col == 0, |d| d.rounded_bl(outer))
                 .when(row == 1 && col == 1, |d| d.rounded_br(outer))
-                .bg(linear_gradient(135., linear_color_stop(rgb(from), STOP_START), linear_color_stop(rgb(to), STOP_END))),
+                // Tabify: a flat square, no shine.
+                .bg(rgb(from)),
         );
     }
     let caps = if snow {

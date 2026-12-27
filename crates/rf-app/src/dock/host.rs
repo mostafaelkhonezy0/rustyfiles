@@ -215,7 +215,8 @@ impl Prefs {
             search: s.dock_search,
             start_main_only: s.dock_start_main_only,
             autohide: s.dock_autohide && !s.desktop_only,
-            opaque: s.dock_opaque || s.dock_performance,
+            // Tabify: the Dock's islands are solid, never glass.
+            opaque: true,
             window_titles: super::thin::titles_wanted(s),
             opacity: s.dock_opacity.map(|v| v.min(100)),
             app_theme,
