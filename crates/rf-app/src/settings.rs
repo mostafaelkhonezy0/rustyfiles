@@ -1087,16 +1087,17 @@ mod lenient_tests {
         use super::MenuMaterial::{Automatic, Glass, Mica, Solid};
         use rf_ui::look::Popup;
         let resolve = |choice, owner, explorer, materials, glass| super::popup_material(choice).resolve(owner, explorer, materials, glass);
-        assert_eq!(resolve(Automatic, false, false, true, true), Popup::Acrylic);
-        assert_eq!(resolve(Automatic, true, false, true, true), Popup::Glass);
+        // Tabify: every choice comes out the same opaque card.
+        assert_eq!(resolve(Automatic, false, false, true, true), Popup::Card);
+        assert_eq!(resolve(Automatic, true, false, true, true), Popup::Card);
         assert_eq!(resolve(Automatic, true, true, true, true), Popup::Card);
         assert_eq!(resolve(Automatic, false, true, false, true), Popup::Card);
-        assert_eq!(resolve(Automatic, false, false, false, true), Popup::Plain);
-        assert_eq!(resolve(Mica, true, true, true, true), Popup::Mica);
+        assert_eq!(resolve(Automatic, false, false, false, true), Popup::Card);
+        assert_eq!(resolve(Mica, true, true, true, true), Popup::Card);
         assert_eq!(resolve(Mica, true, true, false, true), Popup::Card);
         assert_eq!(resolve(Solid, true, false, true, true), Popup::Card);
-        assert_eq!(resolve(Glass, false, true, true, true), Popup::Glass);
-        assert_eq!(resolve(Glass, false, true, false, true), Popup::Glass);
+        assert_eq!(resolve(Glass, false, true, true, true), Popup::Card);
+        assert_eq!(resolve(Glass, false, true, false, true), Popup::Card);
         assert_eq!(resolve(Glass, true, false, false, false), Popup::Card);
     }
 

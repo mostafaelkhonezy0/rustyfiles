@@ -1144,12 +1144,13 @@ mod dialog_material_tests {
             let surface = crate::settings::popup_material(choice).resolve(true, false, materials, glass);
             (surface.glass(), surface.background(false), surface == Popup::Card)
         };
-        assert_eq!(dialog_material(Automatic, true, true), (true, Transparent, false), "Automatic keeps the glass");
-        assert_eq!(dialog_material(Solid, true, true), (false, Opaque, true), "issue 3660: Solid, not HyperGlass");
-        assert_eq!(dialog_material(Mica, true, true), (false, MicaBackdrop, false), "issue 3660: Mica, not HyperGlass");
-        assert_eq!(dialog_material(Acrylic, true, true), (false, Blurred, false));
-        assert_eq!(dialog_material(Glass, true, true), (true, Transparent, false));
-        assert_eq!(dialog_material(Mica, false, true), (false, Opaque, true), "no materials on this Windows: plain");
-        assert_eq!(dialog_material(Glass, true, false), (false, Opaque, true), "no glass here: plain");
+        // Tabify: a dialog is an opaque card whatever material is chosen and whatever stands behind it.
+        assert_eq!(dialog_material(Automatic, true, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Solid, true, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Mica, true, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Acrylic, true, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Glass, true, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Mica, false, true), (false, Opaque, true));
+        assert_eq!(dialog_material(Glass, true, false), (false, Opaque, true));
     }
 }

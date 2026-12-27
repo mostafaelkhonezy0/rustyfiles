@@ -2387,10 +2387,11 @@ mod tests {
     fn desktop_menus_have_glass_only_while_the_dock_popups_do() {
         use super::desktop_glass;
         use rf_ui::look::{Material::Automatic, Popup};
+        // Tabify: a menu is an opaque card whatever stands behind it: no glass, no material.
         let surface = |plain, popup_no_glass| Automatic.resolve(desktop_glass(true, plain, popup_no_glass), false, true, true);
-        assert_eq!(surface(false, false), Popup::Glass);
-        assert_eq!(surface(true, false), Popup::Acrylic, "a plain Dock");
-        assert_eq!(surface(false, true), Popup::Acrylic, "a Dock that follows a theme without glass");
+        assert_eq!(surface(false, false), Popup::Card);
+        assert_eq!(surface(true, false), Popup::Card);
+        assert_eq!(surface(false, true), Popup::Card);
         assert!(!desktop_glass(false, false, false));
     }
 
