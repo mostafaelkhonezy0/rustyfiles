@@ -83,6 +83,8 @@ jobs:
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            public struct RECT { public int Left, Top, Right, Bottom; }
           }
           "@
           function Shot($hwnd, $name) {
@@ -117,11 +119,24 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id, MainWindowTitle; exit 0 }
           [W]::ShowWindow($h, 5) | Out-Null
           [W]::SetForegroundWindow($h) | Out-Null
-          Start-Sleep -Seconds 4
+          [W]::SetCursorPos(1250, 700) | Out-Null
+          Start-Sleep -Seconds 3
           Shot $h "10-sidebar"
           ShotScreen "11-screen"
-          Start-Sleep -Seconds 3
-          Shot $h "12-sidebar-later"
+          $r = New-Object W+RECT
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null
+          $src = New-Object System.Drawing.Bitmap($r.Right - $r.Left, $r.Bottom - $r.Top)
+          $g = [System.Drawing.Graphics]::FromImage($src)
+          try { $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $src.Size) } catch { Write-Host "crop source failed: $_" }
+          $g.Dispose()
+          $cw = [Math]::Min(260, $src.Width)
+          $crop = New-Object System.Drawing.Bitmap($cw, $src.Height)
+          $gc = [System.Drawing.Graphics]::FromImage($crop)
+          $gc.DrawImage($src, (New-Object System.Drawing.Rectangle(0, 0, $cw, $src.Height)), (New-Object System.Drawing.Rectangle(0, 0, $cw, $src.Height)), [System.Drawing.GraphicsUnit]::Pixel)
+          $gc.Dispose()
+          $crop.Save("shots\13-sidebar-crop.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $crop.Dispose(); $src.Dispose()
+          Write-Host "crop saved"
           Get-ChildItem shots | Select-Object Name, Length | Format-Table
 
       - uses: actions/upload-artifact@v4
